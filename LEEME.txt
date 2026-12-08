@@ -1,0 +1,16 @@
+INSTITUTO JLOPEZ — ACTUALIZACIÓN 1.2 (solo acceso)
+No reinstales SQL. Conservá el administrador que ya está habilitado.
+
+1. En Vercel: proyecto Instituto > Settings > Environment Variables.
+   Creá ADMIN_EMAIL con el correo de la cuenta que ya habilitaste en Supabase.
+   Aplicá a Production (y Preview si lo utilizás).
+2. En GitHub: reemplazá public/app.js y agregá api/login.mjs en la raíz
+   (carpeta api, al mismo nivel de public). Confirmá los cambios.
+3. Vercel redeplegará automáticamente; si no, presioná Redeploy.
+4. Entrá con usuario admin y la contraseña REAL de esa cuenta de Supabase.
+
+Si todavía no recordás la contraseña, podés probar el correo en el campo Usuario
+de la versión 1.1/1.2 o restablecerla desde Supabase. No compartas la contraseña.
+La nueva versión conserva el acceso por correo y otros alias internos.
+
+No subir claves secretas, service_role ni contraseñas a GitHub.

@@ -49,9 +49,19 @@ function loginEmail(value){
  if(!/^[a-z0-9][a-z0-9._-]{0,39}$/.test(username))throw Error('Ingresá un nombre de usuario válido.');
  return username+'@instituto-jlopez.example';
 }
+async function signIn(username,password){
+ const normalized=String(username||'').trim().toLowerCase();
+ if(normalized==='admin'){
+  const resp=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:normalized,password})});
+  let result;try{result=await resp.json()}catch{throw Error('El acceso admin requiere publicar la actualización 1.2 en Vercel.');}
+  if(!resp.ok)throw Error(result.message||'No se pudo iniciar sesión.');
+  return result;
+ }
+ return request('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:loginEmail(normalized),password})},false);
+}
 function login(message=''){
  app.innerHTML='<main class="login"><section class="hero">'+brand()+'<div><h1>Todo tu instituto.<br>En un solo lugar.</h1><p>Administración académica, cobranzas, docentes y caja.</p></div><small>ACCESO PRIVADO · INSTITUTO JLOPEZ</small></section><section class="login-form"><span class="tag">PORTAL ADMINISTRATIVO</span><h1 style="margin-top:20px">Iniciar sesión</h1><p>Ingresá con tu usuario y contraseña.</p><form id="login"><div class="field"><label for="username">Usuario</label><input id="username" required type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Ej.: admin"></div><div class="field"><label>Contraseña</label><input required type="password" name="password" autocomplete="current-password"></div><div id="err">'+(message?'<p class="error">'+esc(message)+'</p>':'')+'</div><button style="width:100%">Ingresar</button></form><p class="muted" style="margin-top:15px">Los datos se almacenan en tu proyecto de Supabase.</p></section></main>';
- $('#login').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('button');b.disabled=true;b.textContent='Ingresando…';try{let f=new FormData(e.target);storeSession(await request('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:loginEmail(f.get('username')),password:f.get('password')})},false));await load();render()}catch(err){session=null;sessionStorage.removeItem('jl_session');login(err.message)}finally{b.disabled=false}};
+ $('#login').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('button');b.disabled=true;b.textContent='Ingresando…';try{let f=new FormData(e.target);storeSession(await signIn(f.get('username'),f.get('password')));await load();render()}catch(err){session=null;sessionStorage.removeItem('jl_session');login(err.message)}finally{b.disabled=false}};
 }
 const nav=[['inicio','▦','Panel principal'],['students','♙','Alumnos'],['courses','▤','Cursos'],['editions','▣','Ediciones'],['teachers','♧','Profesores'],['enrollments','▧','Inscripciones'],['installments','$','Cuotas'],['cash','▰','Caja'],['teacherpay','◈','Pagos a profesores'],['expenses','▥','Gastos fijos'],['reports','▥','Informes'],['users','⚙','Usuarios']];
 function allowed(p){return p==='inicio'||(['students','courses','editions','teachers','enrollments','installments'].includes(p)&&canAcademic())||(['cash','teacherpay','expenses','reports'].includes(p)&&canFinance())||(p==='users'&&isAdmin())}
