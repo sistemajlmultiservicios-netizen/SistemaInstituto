@@ -8,28 +8,25 @@ const methods=['Efectivo','Transferencia','Débito','Crédito','Mercado Pago','O
 const get=(storage,k)=>{try{return JSON.parse(storage.getItem(k)||'null')}catch{return null}};
 const defaultConfig={url:'https://vomdvvsmlzyfkkttfdjn.supabase.co',key:'sb_publishable_8-DNDX9VPVbRre16EA7lcQ_4oYibSFo'};
 const config=Object.freeze(defaultConfig);
-let session=get(sessionStorage,'jl_session'), user=null, data={}, page='inicio', search='', period=today().slice(0,7), busy=false;
+let session=get(sessionStorage,'jl_session_v14'), user=null, data={}, page='inicio', search='', period=today().slice(0,7), busy=false;
 const canAcademic=()=>['admin','secretaria','caja'].includes(user?.role), canEdit=()=>['admin','secretaria'].includes(user?.role), canFinance=()=>['admin','caja'].includes(user?.role), isAdmin=()=>user?.role==='admin';
 const brand=()=>'<div class="brand"><div class="mark">JL</div><div><small>INSTITUTO</small><b>JLOPEZ</b><small>GESTIÓN INTEGRAL</small></div></div>';
 const notify=(message)=>{const el=$('#toast');el.textContent=message;el.classList.add('show');clearTimeout(notify.t);notify.t=setTimeout(()=>el.classList.remove('show'),4500)};
-async function request(path,options={},auth=true){
- if(!config)throw Error('Configurá la conexión con Supabase.');
- const headers={apikey:config.key,'Content-Type':'application/json',...(options.headers||{})};
- if(auth&&session?.access_token)headers.Authorization='Bearer '+session.access_token;
- let res=await fetch(config.url+path,{...options,headers});
- if(res.status===401&&auth&&session?.refresh_token&&path.startsWith('/rest/')){
-  await refresh();headers.Authorization='Bearer '+session.access_token;res=await fetch(config.url+path,{...options,headers});
- }
- const raw=await res.text();let result;try{result=JSON.parse(raw)}catch{result=raw}
- if(result?.code==='PGRST205')throw Error('La base del instituto todavía no está instalada. Ejecutá 01_CREAR_BASE_INSTITUTO.sql en Supabase.');
- if(!res.ok)throw Error(result?.message||result?.msg||result?.error_description||result?.error||'Error de conexión ('+res.status+')');
- return result;
+// La clave pública solo permite llamar a dos RPC protegidas. Nunca se usa una clave secreta.
+async function db(fn,body){
+ const res=await fetch(config.url+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ let value;try{value=await res.json()}catch{throw Error('No se pudo conectar con Supabase.')}
+ if(value?.expired){clearSession();if(dialog.open)dialog.close();login('Sesión vencida. Volvé a ingresar.');throw Error('Sesión vencida.')}
+ if(value?.code==='PGRST202'||value?.code==='PGRST205')throw Error('Falta ejecutar 04_ACTUALIZACION_COMPLETA.sql en Supabase.');
+ if(!res.ok||value?.error)throw Error(value?.message||value?.error||'Error de conexión ('+res.status+')');
+ return value;
 }
-function storeSession(s){session=s;sessionStorage.setItem('jl_session',JSON.stringify(s))}
-async function refresh(){try{storeSession(await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:session.refresh_token})},false))}catch(e){session=null;sessionStorage.removeItem('jl_session');login();throw e}}
-async function read(t){let rows=[],offset=0;while(true){let p=await request('/rest/v1/jl_'+t+'?select=*&order=id.asc&limit=500&offset='+offset);rows.push(...p);if(p.length<500) return rows;offset+=500}}
-async function rpc(name,body){return request('/rest/v1/rpc/jl_'+name,{method:'POST',body:JSON.stringify(body)})}
-async function save(t,body,id){return request('/rest/v1/jl_'+t+(id?'?id=eq.'+encodeURIComponent(id):''),{method:id?'PATCH':'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(body)})}
+function clearSession(){session=null;user=null;data={};sessionStorage.removeItem('jl_session_v14');sessionStorage.removeItem('jl_session')}
+function storeSession(s){session=s;sessionStorage.setItem('jl_session_v14',JSON.stringify(s));sessionStorage.removeItem('jl_session')}
+async function operate(action,body={}){return db('instituto_operar',{p_token:session?.access_token||'',p_action:action,p_data:body})}
+async function read(t){let rows=[],offset=0;while(true){let p=await operate('read',{table:t,offset});rows.push(...p);if(p.length<500)return rows;offset+=500}}
+async function rpc(name,body){return operate('rpc',{name,body})}
+async function save(t,body,id){return operate('save',{table:t,body,id:id||null})}
 const list=t=>data[t]||[], find=(t,id)=>list(t).find(x=>x.id===id), name=(t,id)=>find(t,id)?.name||'—';
 const editionName=id=>{let e=find('editions',id);return e?name('courses',e.course_id)+' · '+e.name:'—'};
 const activeMoves=()=>list('movements').filter(m=>!m.voided_at), sum=ms=>ms.reduce((s,m)=>s+Math.round(Number(m.amount)*100),0)/100;
@@ -39,42 +36,26 @@ const editionOf=i=>editionName(find('enrollments',i.enrollment_id)?.edition_id);
 const opened=()=>list('cash_sessions').find(s=>!s.closed_at);
 function cashTotal(s){let ms=activeMoves().filter(m=>m.cash_session_id===s.id&&m.method==='Efectivo');return Math.round((Number(s.opening)+sum(ms.filter(m=>m.direction==='in'))-sum(ms.filter(m=>m.direction==='out')))*100)/100}
 async function load(){
- const profiles=await request('/rest/v1/jl_users?select=*&id=eq.'+session.user.id);user=profiles[0];if(!user?.active)throw Error('Tu usuario existe, pero aún no está habilitado. Pedile al administrador que active tu perfil.');
+ user=await operate('me');data={};if(!user?.active)throw Error('Tu usuario existe, pero aún no está habilitado. Pedile al administrador que active tu perfil.');
  let ts=['users'];if(canAcademic())ts.push('students','teachers','courses','editions','enrollments','installments');if(canFinance())ts.push('expenses','cash_sessions','movements');else if(canAcademic())ts.push('movements');
  await Promise.all(ts.map(async t=>{data[t]=await read(t)}));
 }
-function loginEmail(value){
- const username=String(value||'').trim().toLowerCase();
- if(!/^[a-z0-9][a-z0-9._-]{0,39}$/.test(username))throw Error('Ingresá un nombre de usuario válido.');
- return username+'@instituto-jlopez.example';
-}
 async function signIn(username,password){
  const normalized=String(username||'').trim().toLowerCase();
- loginEmail(normalized);
- if(normalized==='admin'){
-  const resp=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:normalized,password})});
-  let result;try{result=await resp.json()}catch{throw Error('No se encuentra la API de acceso. Verificá la publicación en Vercel.');}
-  if(!resp.ok)throw Error(result.message||'No se pudo iniciar sesión.');
-  return result;
- }
- return request('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:loginEmail(normalized),password})},false);
+ if(!/^[a-z0-9][a-z0-9._-]{0,39}$/.test(normalized))throw Error('Ingresá un nombre de usuario válido.');
+ return db('instituto_login',{p_username:normalized,p_password:password});
 }
-async function manageUser(body){
- let r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify(body)});
- if(r.status===401&&session.refresh_token){await refresh();r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify(body)});}
- let result;try{result=await r.json()}catch{throw Error('No está publicada la API de usuarios.');}
- if(!r.ok)throw Error(result.message||'No se pudo guardar el usuario');return result;
-}
+async function manageUser(body){return operate('user',body)}
 function login(message=''){
  app.innerHTML='<main class="login"><section class="hero">'+brand()+'<div><h1>Todo tu instituto.<br>En un solo lugar.</h1><p>Administración académica, cobranzas, docentes y caja.</p></div><small>ACCESO PRIVADO · INSTITUTO JLOPEZ</small></section><section class="login-form"><span class="tag">PORTAL ADMINISTRATIVO</span><h1 style="margin-top:20px">Iniciar sesión</h1><p>Ingresá con tu usuario y contraseña.</p><form id="login"><div class="field"><label for="username">Usuario</label><input id="username" required type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Ej.: admin"></div><div class="field"><label>Contraseña</label><input required type="password" name="password" autocomplete="current-password"></div><div id="err">'+(message?'<p class="error">'+esc(message)+'</p>':'')+'</div><button style="width:100%">Ingresar</button></form><p class="muted" style="margin-top:15px">Los datos se almacenan en tu proyecto de Supabase.</p></section></main>';
- $('#login').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('button');b.disabled=true;b.textContent='Ingresando…';try{let f=new FormData(e.target);storeSession(await signIn(f.get('username'),f.get('password')));await load();render()}catch(err){session=null;sessionStorage.removeItem('jl_session');login(err.message)}finally{b.disabled=false}};
+ $('#login').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('button');b.disabled=true;b.textContent='Ingresando…';try{let f=new FormData(e.target);storeSession(await signIn(f.get('username'),f.get('password')));await load();render()}catch(err){clearSession();login(err.message)}finally{b.disabled=false}};
 }
 const nav=[['inicio','▦','Panel principal'],['students','♙','Alumnos'],['courses','▤','Cursos'],['intensives','▣','Cursos intensivos'],['editions','▣','Ediciones'],['teachers','♧','Profesores'],['enrollments','▧','Inscripciones'],['installments','$','Cuotas'],['cash','▰','Caja'],['teacherpay','◈','Pagos a profesores'],['expenses','▥','Gastos fijos'],['reports','▥','Informes'],['users','⚙','Usuarios']];
 function allowed(p){return p==='inicio'||(['students','courses','intensives','editions','teachers','enrollments','installments'].includes(p)&&canAcademic())||(['cash','teacherpay','expenses','reports'].includes(p)&&canFinance())||(p==='users'&&isAdmin())}
 function render(){
  if(!allowed(page))page='inicio';
  app.innerHTML='<div class="shell"><aside class="side">'+brand()+'<nav class="nav">'+nav.filter(n=>allowed(n[0])).map(n=>'<button class="'+(page===n[0]?'on':'')+'" data-nav="'+n[0]+'"><span>'+n[1]+'</span>'+n[2]+'</button>').join('')+'</nav><footer>Instituto JLOPEZ<br><span class="muted" style="color:#afc2df">Gestión académica y financiera</span></footer></aside><main class="main"><header class="top"><button class="secondary mobile-menu" id="menu">☰</button><div><b>'+esc(nav.find(n=>n[0]===page)?.[2])+'</b><div class="muted">'+date(today())+'</div></div><div class="statusline"><span class="tag">'+esc(user.name)+' · '+esc(user.role)+'</span><button class="secondary small" id="reload">Actualizar</button><button class="secondary small" id="logout">Salir</button></div></header><div class="content" id="content"></div></main></div>';
- document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{page=b.dataset.nav;search='';render()});$('#menu').onclick=()=>$('.side').classList.toggle('open');$('#reload').onclick=async()=>{try{await load();render();notify('Actualizado')}catch(e){notify(e.message)}};$('#logout').onclick=async()=>{try{await request('/auth/v1/logout',{method:'POST'})}catch{}session=null;user=null;data={};sessionStorage.removeItem('jl_session');login()};
+ document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{page=b.dataset.nav;search='';render()});$('#menu').onclick=()=>$('.side').classList.toggle('open');$('#reload').onclick=async()=>{try{await load();render();notify('Actualizado')}catch(e){notify(e.message)}};$('#logout').onclick=async()=>{try{await operate('logout')}catch{}clearSession();login()};
  view();
 }
 const button=(label,action,cls='')=>'<button class="'+cls+'" data-action="'+esc(action)+'">'+esc(label)+'</button>';
@@ -102,7 +83,7 @@ function view(){
  }else if(page==='intensives'){h=intensiveView();
  }else if(defs[page]){
  let d=defs[page], edit=page==='expenses'?canFinance():page==='users'?isAdmin():canEdit();
- h=head(d.title,d.sub,edit?(page==='users'?button('Nuevo usuario','newuser'):button('Nuevo '+d.sing,'edit:'+page+':new')):'')+'<div class="panel">'+(page==='expenses'?dateFilter():'')+(page==='courses'?'<div class="actions" style="margin-bottom:12px">'+button('Cursos intensivos','go:intensives','secondary')+'</div>':'')+searchBox()+table([...d.cols,'Acciones'],filter(list(page).filter(r=>page!=='editions'||!r.intensive)).map(r=>[...d.row(r),edit&&(page!=='users'||r.id!==user.id)?button('Editar','edit:'+page+':'+r.id,'secondary small')+(page==='users'?' '+button('Contraseña','userpass:'+r.id,'secondary small'):''):'—']))+'</div>';
+ h=head(d.title,d.sub,edit?(page==='users'?button('Nuevo usuario','newuser'):button('Nuevo '+d.sing,'edit:'+page+':new')):'')+'<div class="panel">'+(page==='expenses'?dateFilter():'')+(page==='courses'?'<div class="actions" style="margin-bottom:12px">'+button('Cursos intensivos','go:intensives','secondary')+'</div>':'')+searchBox()+table([...d.cols,'Acciones'],filter(list(page).filter(r=>page!=='editions'||!r.intensive)).map(r=>[...d.row(r),edit&&(page!=='users'||r.id!==user.id)?button('Editar','edit:'+page+':'+r.id,'secondary small')+(page==='users'?' '+button('Contraseña','userpass:'+r.id,'secondary small'):''):page==='users'&&isAdmin()?button('Contraseña','userpass:'+r.id,'secondary small'):'—']))+'</div>';
  }else if(page==='enrollments'){
  h=head('Inscripciones','Cada alumno se vincula a una edición; se generan sus cuotas automáticamente.',canEdit()?button('Nueva inscripción','enroll'):'')+'<div class="panel">'+searchBox()+table(['Alumno','Curso / edición','Fecha','Estado',''],filter(list('enrollments').map(r=>({...r,student:name('students',r.student_id),edition:editionName(r.edition_id)}))).map(r=>[esc(r.student),esc(r.edition),date(r.enrolled_at),pill(r.status,'ok'),button('Ver cuotas','studentfees:'+r.student_id,'secondary small')]))+'</div>';
  }else if(page==='installments'){
@@ -260,4 +241,4 @@ function act(action){
  if(a==='void'){modal('Anular movimiento',[['reason','Motivo de anulación','textarea',1]],v=>rpc('void',{p_id:b,p_reason:v.reason}),{},'<p class="help">Se conservará el historial y se recalcularán los saldos. No se borrará el registro.</p>');return}
  if(a==='receipt'){receipt(b);return}if(a==='csv'){csv();return}if(a==='print'){window.print();return}
 }
-(async()=>{if(!session)return login();try{await load();render()}catch(err){session=null;sessionStorage.removeItem('jl_session');login(err.message)}})();
+(async()=>{if(!session)return login();try{await load();render()}catch(err){clearSession();login(err.message)}})();
