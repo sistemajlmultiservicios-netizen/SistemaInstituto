@@ -1,4 +1,5 @@
 'use strict';
+const VERSION='1.8';
 const $=s=>document.querySelector(s), app=$('#app'), dialog=$('#dialog');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>Number(v||0).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
@@ -49,6 +50,9 @@ const opened=()=>list('cash_sessions').find(s=>!s.closed_at);
 function cashTotal(s){let ms=activeMoves().filter(m=>m.cash_session_id===s.id&&m.method==='Efectivo');return Math.round((Number(s.opening)+sum(ms.filter(m=>m.direction==='in'))-sum(ms.filter(m=>m.direction==='out')))*100)/100}
 async function load(){
  user=await operate('me');data={};if(!user?.active)throw Error('Tu usuario existe, pero aún no está habilitado. Pedile al administrador que active tu perfil.');
+ let version;try{version=await operate('version')}catch(err){if(!session)throw err;throw Error('No se pudo verificar la versión de la base. Revisá la conexión y que hayas ejecutado 08_ACTUALIZACION_V18.sql en Supabase.')}
+ if(version!==VERSION)throw Error('La web y la base no coinciden. Ejecutá 08_ACTUALIZACION_V18.sql y actualizá la página.');
+ if(canAcademic())await rpc('archive_expired_v18',{});
  let ts=['users'];if(canAcademic())ts.push('students','teachers','courses','editions','enrollments','installments','card_plans');if(canFinance())ts.push('expenses','cash_sessions','movements');else if(canAcademic())ts.push('movements');
  await Promise.all(ts.map(async t=>{data[t]=await read(t)}));
 }
@@ -59,15 +63,16 @@ async function signIn(username,password){
 }
 async function manageUser(body){return operate('user',body)}
 function login(message=''){
- app.innerHTML='<main class="login"><section class="hero">'+brand()+'<div><h1>Todo tu instituto.<br>En un solo lugar.</h1><p>Administración académica, cobranzas, docentes y caja.</p></div><small>ACCESO PRIVADO · INSTITUTO JLOPEZ</small></section><section class="login-form"><span class="tag">PORTAL ADMINISTRATIVO</span><h1 style="margin-top:20px">Iniciar sesión</h1><p>Ingresá con tu usuario y contraseña.</p><form id="login"><div class="field"><label for="username">Usuario</label><input id="username" required type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Ej.: admin"></div><div class="field"><label>Contraseña</label><input required type="password" name="password" autocomplete="current-password"></div><div id="err">'+(message?'<p class="error">'+esc(message)+'</p>':'')+'</div><button style="width:100%">Ingresar</button></form><p class="muted" style="margin-top:15px">Los datos se almacenan en tu proyecto de Supabase.</p></section></main>';
+ app.innerHTML='<main class="login"><section class="hero">'+brand()+'<div><h1>Todo tu instituto.<br>En un solo lugar.</h1><p>Administración académica, cobranzas, docentes y caja.</p></div><small>ACCESO PRIVADO · INSTITUTO JLOPEZ · v1.8</small></section><section class="login-form"><span class="tag">PORTAL ADMINISTRATIVO</span><h1 style="margin-top:20px">Iniciar sesión</h1><p>Ingresá con tu usuario y contraseña.</p><form id="login"><div class="field"><label for="username">Usuario</label><input id="username" required type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Ej.: admin"></div><div class="field"><label>Contraseña</label><input required type="password" name="password" autocomplete="current-password"></div><div id="err">'+(message?'<p class="error">'+esc(message)+'</p>':'')+'</div><button style="width:100%">Ingresar</button></form><p class="muted" style="margin-top:15px">Los datos se almacenan en tu proyecto de Supabase.</p></section></main>';
  $('#login').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('button');b.disabled=true;b.textContent='Ingresando…';try{let f=new FormData(e.target);storeSession(await signIn(f.get('username'),f.get('password')));await load();render()}catch(err){clearSession();login(err.message)}finally{b.disabled=false}};
 }
 const nav=[['inicio','▦','Panel principal'],['enrollments','♙','Inscripciones y alumnos'],['courses','▤','Cursos'],['editions','▣','Ediciones'],['teachers','♧','Profesores'],['installments','$','Cuotas'],['cash','▰','Caja'],['teacherpay','◈','Pagos a profesores'],['expenses','▥','Gastos fijos'],['reports','▥','Informes'],['users','⚙','Usuarios'],['settings','⚙','Configuración']];
 function allowed(p){return p==='inicio'||(['students','courses','intensives','editions','teachers','enrollments','installments'].includes(p)&&canAcademic())||(['cash','teacherpay','expenses','reports'].includes(p)&&canFinance())||(['users','settings'].includes(p)&&isAdmin())}
 function render(){
  if(!allowed(page))page='inicio';
- app.innerHTML='<div class="shell"><aside class="side">'+brand()+'<nav class="nav">'+nav.filter(n=>allowed(n[0])).map(n=>'<button class="'+(page===n[0]||page==='intensives'&&n[0]==='courses'?'on':'')+'" data-nav="'+n[0]+'"><span>'+n[1]+'</span>'+n[2]+'</button>').join('')+'</nav><footer>Instituto JLOPEZ<br><span class="muted" style="color:#afc2df">Gestión académica y financiera</span></footer></aside><main class="main"><header class="top"><button class="secondary mobile-menu" id="menu">☰</button><div><b>'+esc(page==='intensives'?'Cursos intensivos':nav.find(n=>n[0]===page)?.[2])+'</b><div class="muted">'+date(today())+'</div></div><div class="statusline"><span class="tag">'+esc(user.name)+' · '+esc(user.role)+'</span><button class="secondary small" id="reload">Actualizar</button><button class="secondary small" id="logout">Salir</button></div></header><div class="content" id="content"></div></main></div>';
+ app.innerHTML='<div class="shell"><aside class="side">'+brand()+'<nav class="nav">'+nav.filter(n=>allowed(n[0])).map(n=>'<button class="'+(page===n[0]||page==='intensives'&&n[0]==='courses'?'on':'')+'" data-nav="'+n[0]+'"><span>'+n[1]+'</span>'+n[2]+'</button>').join('')+'</nav><footer>Instituto JLOPEZ<br><span class="muted" style="color:#afc2df">Gestión académica y financiera · v1.8</span></footer></aside><main class="main"><header class="top"><button class="secondary mobile-menu" id="menu">☰</button><div><b>'+esc(page==='intensives'?'Cursos intensivos':nav.find(n=>n[0]===page)?.[2])+'</b><div class="muted">'+date(today())+'</div></div><div class="statusline"><span class="tag">'+esc(user.name)+' · '+esc(user.role)+'</span><span class="tag">v1.8</span><button class="secondary small" id="install-app">Instalar app</button><button class="secondary small" id="reload">Actualizar</button><button class="secondary small" id="logout">Salir</button></div></header><div class="content" id="content"></div></main></div>';
  document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{page=b.dataset.nav;search='';render()});$('#menu').onclick=()=>$('.side').classList.toggle('open');$('#reload').onclick=async()=>{try{await load();render();notify('Actualizado')}catch(e){notify(e.message)}};$('#logout').onclick=async()=>{try{await operate('logout')}catch{}clearSession();login()};
+ $('#install-app').onclick=installApp;
  view();
 }
 const button=(label,action,cls='')=>'<button class="'+cls+'" data-action="'+esc(action)+'">'+esc(label)+'</button>';
@@ -84,17 +89,18 @@ const defs={
  students:{title:'Alumnos',sing:'alumno',sub:'Fichas, datos de contacto y estado.',fields:[['name','Nombre y apellido','text',1],['dni','DNI'],['phone','Teléfono / WhatsApp'],['email','Correo','email'],['address','Domicilio'],['birth_date','Fecha de nacimiento','date'],['notes','Observaciones','textarea'],['active','Activo','bool']],cols:['Alumno','DNI','Teléfono','Estado'],row:r=>[esc(r.name),esc(r.dni),esc(r.phone),pill(r.active?'Activo':'Inactivo',r.active?'ok':'bad')]},
  teachers:{title:'Profesores',sing:'profesor',sub:'Docentes y especialidades.',fields:[['name','Nombre y apellido','text',1],['dni','DNI'],['phone','Teléfono / WhatsApp'],['email','Correo','email'],['specialty','Especialidad'],['default_teacher_pct','Porcentaje profesor (%)','pct',1],['notes','Observaciones','textarea'],['active','Activo','bool']],cols:['Profesor','Especialidad','Teléfono','Profesor / Instituto','Estado'],row:r=>[esc(r.name),esc(r.specialty),esc(r.phone),pctText(r.default_teacher_pct??30)+' / '+pctText(100-(r.default_teacher_pct??30)),pill(r.active?'Activo':'Inactivo',r.active?'ok':'bad')]},
  courses:{title:'Cursos',sing:'curso',sub:'Catálogo general de cursos presenciales.',fields:[['name','Nombre del curso','text',1],['description','Descripción','textarea'],['active','Activo','bool']],cols:['Curso','Descripción','Estado'],row:r=>[esc(r.name),esc(r.description),pill(r.active?'Activo':'Inactivo',r.active?'ok':'bad')]},
- editions:{title:'Ediciones',sing:'edición',sub:'Comisiones, fechas, valores y docentes por edición.',fields:[['course_id','Curso','ref:courses',1],['teacher_id','Profesor','ref:teachers',1],['name','Nombre de edición','text',1],['start_date','Fecha de inicio','date',1],['end_date','Fecha de finalización','date'],['schedule','Días y horarios'],['turn','Turno',turnOptions],['capacity','Cupo','int'],['status','Estado','select:Inscripción|En curso|Finalizada|Cancelada',1],['enrollment_fee','Valor de inscripción ($)','num',1],['course_total','Valor total del curso ($) · sin inscripción','num',1],['installments','Cantidad de cuotas','int',1],['teacher_pct','Porcentaje profesor (%)','pct',1]],cols:['Curso / edición','Profesor','Inicio','Turno','Inscripción','Cuotas','Total del curso','Estado'],row:r=>[esc(editionName(r.id)),esc(name('teachers',r.teacher_id)),date(r.start_date),esc(r.turn||'—'),money(registrationPrice(r)),esc(r.installments)+' × aprox. '+money(courseTotal(r)/r.installments),money(courseTotal(r)),pill(r.status,r.status==='En curso'?'ok':'')+'<div class="muted">Docente '+pctText(pctOf(r))+'</div>']},
+ editions:{title:'Ediciones',sing:'edición',sub:'Comisiones, fechas, valores y docentes por edición.',fields:[['course_id','Curso','ref:courses',1],['teacher_id','Profesor','ref:teachers',1],['name','Nombre de edición','text',1],['start_date','Fecha de inicio','date',1],['duration_months','Duración (meses)','int',1],['end_date','Fecha de finalización (opcional)','date'],['schedule','Días y horarios'],['turn','Turno',turnOptions],['capacity','Cupo','int'],['status','Estado','select:Inscripción|En curso|Finalizada|Cancelada',1],['enrollment_fee','Valor de inscripción ($)','num',1],['course_total','Valor total del curso ($) · sin inscripción','num',1],['installments','Cantidad de cuotas','int',1],['teacher_pct','Porcentaje profesor (%)','pct',1]],cols:['Curso / edición','Profesor','Inicio','Turno','Inscripción','Cuotas','Total del curso','Estado'],row:r=>[esc(editionName(r.id)),esc(name('teachers',r.teacher_id)),date(r.start_date),esc(r.turn||'—'),money(registrationPrice(r)),esc(r.installments)+' × aprox. '+money(courseTotal(r)/r.installments),money(courseTotal(r)),pill(r.status,r.status==='En curso'?'ok':'')+'<div class="muted">Docente '+pctText(pctOf(r))+'</div>']},
  expenses:{title:'Gastos fijos',sing:'gasto fijo',sub:'Configuración mensual y registro de pagos desde caja.',fields:[['name','Concepto','text',1],['amount','Importe mensual previsto','num',1],['due_day','Día de vencimiento (1–31)','int',1],['active','Activo','bool']],cols:['Concepto','Importe previsto','Vencimiento','Pagado en el mes','Saldo previsto'],row:r=>{let paid=sum(activeMoves().filter(m=>m.expense_id===r.id&&m.period===period));return [esc(r.name),money(r.amount),esc(r.due_day),money(paid),money(Math.max(0,Number(r.amount)-paid))]}},
  users:{title:'Usuarios',sing:'usuario',sub:'Creá usuarios y contraseñas directamente desde el sistema.',fields:[['name','Nombre','text',1],['role','Rol','select:admin|secretaria|caja|consulta',1],['active','Activo','bool']],cols:['Nombre','Usuario','Rol','Estado'],row:r=>[esc(r.name),esc(r.username||(r.id===user.id&&r.role==='admin'?'admin':'Sin alias')),esc(r.role),pill(r.active?'Habilitado':'Pendiente','ok')]}
 };
 function view(){
  let h='', ms=activeMoves().filter(m=>m.date.slice(0,7)===period), income=sum(ms.filter(m=>m.direction==='in')), out=sum(ms.filter(m=>m.direction==='out'));
  if(page==='inicio'){
- h=head('Panel principal','Resumen actualizado del Instituto JLOPEZ.',(canEdit()?button('Nueva inscripción','enroll'):'')+(canFinance()?button('Ir a caja','go:cash','secondary'):''))+'<div class="metrics">'+(canAcademic()?metric('Alumnos activos',new Set(list('enrollments').filter(r=>r.status==='Activa').map(r=>r.student_id)).size)+metric('Ediciones activas',list('editions').filter(r=>['En curso','Inscripción'].includes(r.status)).length):'')+(canFinance()?metric('Ingresos del mes',money(income),'positive')+metric('Egresos del mes',money(out),'negative'):'')+'</div>';
+ h=head('Panel principal','Resumen actualizado del Instituto JLOPEZ.',(canEdit()?button('Nueva inscripción','enroll'):'')+(canFinance()?button('Ir a caja','go:cash','secondary'):''))+'<div class="metrics">'+(canAcademic()?metric('Alumnos activos',new Set(list('enrollments').filter(r=>r.status==='Activa'&&!isArchived(find('editions',r.edition_id))).map(r=>r.student_id)).size)+metric('Ediciones activas',list('editions').filter(r=>['En curso','Inscripción'].includes(r.status)).length):'')+(canFinance()?metric('Ingresos del mes',money(income),'positive')+metric('Egresos del mes',money(out),'negative'):'')+'</div>';
  if(canFinance())h+='<div class="panels"><section class="panel"><h2>Resultado de movimientos del mes</h2><h1>'+money(income-out)+'</h1><p>Ingresos</p><div class="bartrack"><span style="width:'+Math.round(100*income/Math.max(1,income,out))+'%"></span></div><p style="margin-top:15px">Egresos</p><div class="bartrack out"><span style="width:'+Math.round(100*out/Math.max(1,income,out))+'%"></span></div></section><section class="panel"><h2>Caja principal</h2>'+pill(opened()?'Abierta':'Cerrada',opened()?'ok':'bad')+'<h1 style="margin-top:12px">'+(opened()?money(cashTotal(opened())):'—')+'</h1><p>Efectivo disponible en el turno.</p>'+button('Gestionar caja','go:cash')+'</section></div><div class="panel"><h2>Últimos movimientos</h2>'+movementTable(list('movements').slice().sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,6))+'</div>';
  }else if(page==='settings'){h=configurationView();
  }else if(page==='intensives'){h=intensiveView();
+ }else if(page==='editions'){h=editionView();
  }else if(defs[page]){
  let d=defs[page], edit=page==='expenses'?canFinance():page==='users'?isAdmin():canEdit();
  h=head(d.title,d.sub,(page==='courses'?button('CURSOS INTENSIVOS','go:intensives','secondary'):'')+(edit?(page==='users'?button('Nuevo usuario','newuser'):button((page==='editions'?'Nueva ':'Nuevo ')+d.sing,'edit:'+page+':new')):''))+'<div class="panel">'+(page==='expenses'?dateFilter():'')+searchBox()+table([...d.cols,'Acciones'],filter(list(page).filter(r=>page!=='editions'||!r.intensive)).map(r=>[...d.row(r),edit&&(page!=='users'||r.id!==user.id)?button('Editar','edit:'+page+':'+r.id,'secondary small')+(page==='users'?' '+button('Contraseña','userpass:'+r.id,'secondary small'):''):page==='users'&&isAdmin()?button('Contraseña','userpass:'+r.id,'secondary small'):'—']))+'</div>';
@@ -337,6 +343,12 @@ function act(action){
  if(a==='collectkind'){collectionModal(b,c||'');return}
  if(a==='go'){page=b;search='';render();return}
  if(a==='edit'){if(b==='students'&&!canEdit())return;if(b==='teachers'){if(canEdit())teacherEdit(c==='new'?null:c);return}if(b==='editions'){if(canEdit())editionEdit(c==='new'?null:c);return}let d=defs[b], r=c==='new'?{}:find(b,c);if(!d||!r)return;modal((c==='new'?'Nuevo ':'Editar ')+d.sing,d.fields,async v=>{await save(b,v,c==='new'?null:c)},r,b==='teachers'?'<p class="help">Porcentaje predeterminado para nuevas ediciones. Las ediciones y pagos existentes no cambian.</p>':'');return}
+ if(a==='editiontoggle'){editionArchived=!editionArchived;search='';render();return}
+ if(a==='enrollmentarchiveview'){showArchivedStudents=!showArchivedStudents;render();return}
+ if(a==='editionarchive'){if(canEdit())modal('Cerrar y archivar edición',[],()=>rpc('archive_edition_v18',{id:b}),{},'<p>La edición dejará de admitir inscripciones nuevas. Se mantienen los alumnos, las cuotas pendientes, los cobros y los honorarios. No se modifica caja.</p>');return}
+ if(a==='editregistration'){editRegistration(b);return}
+ if(a==='removeenrollment'){removeEnrollment(b);return}
+ if(a==='removestudent'){if(isAdmin())modal('Eliminar alumno sin inscripciones',[],()=>rpc('delete_student_v18',{id:b}),{},'<p>Se eliminará la ficha si no tiene inscripciones. Esta acción no se puede deshacer.</p>');return}
  if(a==='enroll'){newEnrollment();return}
  if(a==='enrollstudent'){newEnrollment(b);return}
  if(a==='enrollmentfees'){enrollmentFees(b);return}
@@ -349,7 +361,7 @@ function act(action){
  if(a==='post'){post(b);return}
  if(a==='open'){modal('Abrir caja',[['opening','Efectivo inicial','num',1]],v=>rpc('open',{p_opening:v.opening}));return}
  if(a==='close'){let s=opened();if(!s)return;modal('Cerrar caja',[['declared','Efectivo contado','num',1],['notes','Observaciones','textarea']],v=>rpc('close',{p_id:s.id,p_declared:v.declared,p_notes:v.notes}),{declared:cashTotal(s)},'<p class="help">Efectivo esperado: '+money(cashTotal(s))+' (no incluye transferencias ni tarjetas).</p>');return}
- if(a==='void'){modal('Anular movimiento',[['reason','Motivo de anulación','textarea',1]],v=>rpc('void',{p_id:b,p_reason:v.reason}),{},'<p class="help">Se conservará el historial y se recalcularán los saldos. Los cobros agrupados de la versión 1.7 se anulan completos, incluyendo recargos. No se realiza una devolución automática de tarjeta.</p>');return}
+ if(a==='void'){modal('Anular movimiento',[['reason','Motivo de anulación','textarea',1]],v=>rpc('void',{p_id:b,p_reason:v.reason}),{},'<p class="help">Se conservará el historial y se recalcularán los saldos. Los cobros agrupados se anulan completos, incluyendo recargos. No se realiza una devolución automática de tarjeta.</p>');return}
  if(a==='receipt'){receipt(b);return}if(a==='csv'){csv();return}if(a==='print'){window.print();return}
 }
 const courseTotal=e=>Number(e?.intensive?e.fee:e?.course_total??(Number(e?.fee||0)*Number(e?.installments||1)));
@@ -372,17 +384,18 @@ function billStatus(i){
  if(i.cancelled_at||(!activeBill(i)&&paid(i)<Number(i.amount)))return pill('Baja / cancelada','bad');
  return due(i)===0?pill('Pagada','ok'):pill(i.due_date<today()?'Vencida':'Pendiente',i.due_date<today()?'bad':'');
 }
+let editionArchived=false,showArchivedStudents=false;
 let enrollmentFilter='Todos',expandedEditions=new Set(),expandedCourses=new Set(),openedCourseDefaults=false;
 function enrollmentView(){
- const all=list('enrollments'), active=all.filter(r=>r.status==='Activa'), late=active.filter(r=>lateBills(r).length);
+ const all=list('enrollments'), active=all.filter(r=>r.status==='Activa'&&!isArchived(find('editions',r.edition_id))), late=active.filter(r=>lateBills(r).length);
  if(!openedCourseDefaults){let e=list('editions').find(e=>all.some(r=>r.edition_id===e.id));if(e){expandedCourses.add(e.course_id);expandedEditions.add(e.id)}openedCourseDefaults=true}
- let h=head('Inscripciones y alumnos','Inscribí alumnos, organizá los cursos y administrá cuotas y bonificaciones.',canEdit()?button('Nueva inscripción','enroll'):'');
+ let h=head('Inscripciones y alumnos','Inscribí alumnos, organizá los cursos y administrá cuotas y bonificaciones.',(canEdit()?button('Nueva inscripción','enroll'):'')+button(showArchivedStudents?'Ver ediciones activas':'Ver ediciones archivadas','enrollmentarchiveview','secondary'));
  h+='<div class="metrics">'+metric('Alumnos activos',new Set(active.map(r=>r.student_id)).size)+metric('Al día',active.filter(r=>!lateBills(r).length&&registrationDue(r)===0).length,'positive')+metric('Cuotas vencidas',late.length,'negative')+metric('Inscripción pendiente',active.filter(r=>registrationDue(r)>0).length)+metric('De baja',all.filter(r=>r.status==='Baja').length)+'</div>';
  h+='<div class="panel"><div class="form-grid"><div class="field"><label>Buscar alumno, DNI, curso o edición</label>'+searchBox()+'</div><div class="field"><label>Estado</label><select id="enrollment-filter">'+['Todos','Al día','Con deuda','Plan de pago','Curso abonado','Inscripción pendiente','De baja','Finalizada'].map(x=>'<option '+(x===enrollmentFilter?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select></div></div><h2>Alumnos por curso</h2>';
  const matched=r=>{
   let e=find('editions',r.edition_id),s=find('students',r.student_id),q=search.toLowerCase(),status=enrollmentStatus(r)[0];
   let visible=enrollmentFilter==='Todos'?r.status!=='Baja':enrollmentFilter==='Con deuda'?r.status==='Activa'&&lateBills(r).length>0:enrollmentFilter==='Al día'?r.status==='Activa'&&lateBills(r).length===0&&registrationDue(r)===0:enrollmentFilter==='Inscripción pendiente'?r.status==='Activa'&&registrationDue(r)>0:status===enrollmentFilter;
-  return visible&&[s?.name,s?.dni,s?.phone,editionName(r.edition_id),r.turn,e?.turn].join(' ').toLowerCase().includes(q);
+  return visible&&(showArchivedStudents?isArchived(e):!isArchived(e))&&[s?.name,s?.dni,s?.phone,editionName(r.edition_id),r.turn,e?.turn].join(' ').toLowerCase().includes(q);
  };
  let rendered=0;
  for(let c of list('courses').slice().sort((a,b)=>a.name.localeCompare(b.name))){
@@ -394,15 +407,64 @@ function enrollmentView(){
    h+='<details class="edition-group" data-edition-group="'+esc(e.id)+'" '+(expandedEditions.has(e.id)||Boolean(search)?'open':'')+'><summary><div><b>'+esc(e.name)+(e.intensive?' · Intensivo':'')+'</b><div class="muted">'+esc(e.turn||e.schedule||'Turno sin definir')+' · '+rs.length+' alumnos'+(e.archived_at?' · Archivada':'')+'</div></div>'+pill(rs.filter(r=>lateBills(r).length).length+' con deuda',rs.some(r=>lateBills(r).length)?'warn':'ok')+'</summary>'+
     table(['Alumno','Turno','Estado','Vencidas curso','Inscripción pendiente','Curso pendiente','Acciones'],rs.sort((a,b)=>name('students',a.student_id).localeCompare(name('students',b.student_id))).map(r=>{
      let s=find('students',r.student_id),st=enrollmentStatus(r),normal=billsOf(r).find(i=>!i.plan_id&&i.number>0),bonus=Number(r.discount_monthly||r.discount_pct||0)>0;
-     return [esc(s?.name)+(s?.dni?'<div class="muted">DNI '+esc(s.dni)+'</div>':'')+(bonus?pill('Bonificado','ok'):'')+(normal?'<div class="muted">Cuota '+money(normal.amount)+'</div>':''),esc(r.turn||e.turn||'—'),pill(...st),esc(lateBills(r).length),registrationDue(r)>0?'<b class="negative">'+money(registrationDue(r))+'</b>':money(0),money(courseDue(r)),button('Cuotas','enrollmentfees:'+r.id,'secondary small')+(canFinance()&&registrationDue(r)>0?' '+button('Cobrar inscripción','collectkind:inscription:'+r.id,'small'):'')+(canFinance()&&courseDue(r)>0?' '+button('Cobrar curso','collectkind:course:'+r.id,'secondary small'):'')+' '+button('Comprobante','enrollreceipt:'+r.id,'secondary small')+' '+button('WhatsApp','wa:enrollment:'+r.id,'wa small')+(canEdit()?button('Editar datos','edit:students:'+r.student_id,'secondary small')+ (r.status==='Activa'?button('Turno','enrollmentturn:'+r.id,'secondary small')+(lateBills(r).length>2?button('Plan de pago','plan:'+r.id,'small'):'')+button('Dar de baja','withdraw:'+r.id,'danger small'):''):'')];
+     return [esc(s?.name)+(s?.dni?'<div class="muted">DNI '+esc(s.dni)+'</div>':'')+(bonus?pill('Bonificado','ok'):'')+(normal?'<div class="muted">Cuota '+money(normal.amount)+'</div>':''),esc(r.turn||e.turn||'—'),pill(...st),esc(lateBills(r).length),registrationDue(r)>0?'<b class="negative">'+money(registrationDue(r))+'</b>':money(0),money(courseDue(r)),button('Cuotas','enrollmentfees:'+r.id,'secondary small')+(canFinance()&&registrationDue(r)>0?' '+button('Cobrar inscripción','collectkind:inscription:'+r.id,'small'):'')+(canFinance()&&courseDue(r)>0?' '+button('Cobrar curso','collectkind:course:'+r.id,'secondary small'):'')+' '+button('Comprobante','enrollreceipt:'+r.id,'secondary small')+' '+button('WhatsApp','wa:enrollment:'+r.id,'wa small')+(canEdit()?button('Editar datos','edit:students:'+r.student_id,'secondary small')+ (r.status==='Activa'?button('Editar inscripción','editregistration:'+r.id,'secondary small')+(lateBills(r).length>2?button('Plan de pago','plan:'+r.id,'small'):'')+button('Eliminar / baja','removeenrollment:'+r.id,'danger small'):(isAdmin()&&!retentionHistory(r)?button('Eliminar registro','removeenrollment:'+r.id,'danger small'):'')):'')];
     }))+'</details>';
   }
   h+='</details>';
  }
  if(!rendered)h+='<div class="empty">No hay inscripciones para este filtro.</div>';
  const unassigned=list('students').filter(s=>!all.some(r=>r.student_id===s.id)&&JSON.stringify(s).toLowerCase().includes(search.toLowerCase()));
- if(unassigned.length&&enrollmentFilter==='Todos')h+='<h2 style="margin-top:20px">Alumnos sin inscripción</h2>'+table(['Alumno','DNI','Contacto','Acciones'],unassigned.map(s=>[esc(s.name),esc(s.dni),esc(s.phone),canEdit()?button('Inscribir','enrollstudent:'+s.id,'small')+button('Editar','edit:students:'+s.id,'secondary small'):'—']));
+ if(unassigned.length&&enrollmentFilter==='Todos')h+='<h2 style="margin-top:20px">Alumnos sin inscripción</h2>'+table(['Alumno','DNI','Contacto','Acciones'],unassigned.map(s=>[esc(s.name),esc(s.dni),esc(s.phone),canEdit()?button('Inscribir','enrollstudent:'+s.id,'small')+button('Editar','edit:students:'+s.id,'secondary small')+(isAdmin()?button('Eliminar','removestudent:'+s.id,'danger small'):''):'—']));
  return h+'</div>';
+}
+function isArchived(e){return Boolean(e&&(e.archived_at||['Finalizada','Cancelada'].includes(e.status)));}
+function effectiveEditionEnd(e){
+ if(e.end_date)return e.end_date;
+ if(!e.duration_months||!e.start_date)return '';
+ const [y,m,d]=e.start_date.split('-').map(Number),target=new Date(Date.UTC(y,m-1+Number(e.duration_months),1));
+ const last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
+ target.setUTCDate(Math.min(d,last));return target.toISOString().slice(0,10);
+}
+function editionView(){
+ const d=defs.editions,rows=filter(list('editions').filter(e=>!e.intensive&&isArchived(e)===editionArchived));
+ return head(editionArchived?'Ediciones archivadas':'Ediciones','Cierre al finalizar la duración. El historial académico y financiero permanece disponible.',button(editionArchived?'Ver activas':'Ver archivo','editiontoggle','secondary')+(!editionArchived&&canEdit()?button('Nueva edición','edit:editions:new'):''))+
+ '<div class="panel">'+searchBox()+table([...d.cols,'Duración / fin','Acciones'],rows.map(e=>[...d.row(e),(e.duration_months?esc(e.duration_months)+' meses':'Sin duración definida')+'<div class="muted">'+date(effectiveEditionEnd(e))+(e.archived_at?' · Archivada':'')+'</div>',canEdit()&&!isArchived(e)?button('Editar','edit:editions:'+e.id,'secondary small')+button('Cerrar y archivar','editionarchive:'+e.id,'danger small'):'Historial conservado']))+'</div>';
+}
+function conceptLocked(r,fee){
+ const bills=billsOf(r).filter(i=>(i.number===0)===fee);
+ return bills.some(i=>i.plan_id||i.replaced_by||i.cancelled_at||list('movements').some(m=>m.installment_id===i.id));
+}
+function retentionHistory(r){
+ return billsOf(r).some(i=>i.plan_id||i.replaced_by||list('movements').some(m=>m.installment_id===i.id));
+}
+function editRegistration(id){
+ const r=find('enrollments',id);if(!canEdit()||r?.status!=='Activa')return;
+ const e=find('editions',r.edition_id),feeLocked=conceptLocked(r,true),courseLocked=conceptLocked(r,false),locked=feeLocked||courseLocked;
+ const b=billsOf(r),normal=b.filter(i=>i.number>0&&!i.plan_id&&!i.replaced_by&&!i.cancelled_at),fee=registrationBill(r);
+ const fields=[['turn','Turno',turnOptions,1]];
+ if(!locked)fields.push(['enrolled','Fecha de inscripción','date',1]);
+ if(!feeLocked)fields.push(['registration','Importe de inscripción ($)','num',1],['fee_due','Vencimiento inscripción','date',1]);
+ if(!courseLocked)fields.push(['total','Valor del curso sin inscripción ($)','num',1],['count','Cantidad de cuotas','int',1],['discount','Bonificación por cuota ($)','num',1],['reason','Motivo de descuento'],['due','Primer vencimiento del curso','date',1]);
+ let extra='<p>'+esc(name('students',r.student_id))+' · '+esc(editionName(r.edition_id))+'</p>';
+ if(!locked){
+  extra+=options('student','Alumno',list('students').filter(s=>s.active||s.id===r.student_id).map(s=>[s.id,s.name+(s.dni?' · '+s.dni:'')]),r.student_id)+options('edition','Edición',list('editions').filter(x=>x.id===r.edition_id||!isArchived(x)).map(x=>[x.id,editionName(x.id)]),r.edition_id);
+ }
+ extra+='<p class="help">Los importes se mantienen separados. '+(locked?'Los conceptos con movimientos o planes no se reescriben. Podés corregir el turno y los conceptos sin historial. Para corregir un cobro, usá Caja y su anulación autorizada.':'Podés corregir la ficha, edición, fechas e importes. Se regenerarán solamente las cuotas sin historial.')+'</p>'+
+ (feeLocked?'<p>Inscripción con historial: '+money(fee?.amount||0)+' · pendiente '+money(registrationDue(r))+'</p>':'')+
+ (courseLocked?'<p>Curso con historial: '+money(r.final_price??normal.reduce((a,i)=>a+Number(i.amount),0))+' · pendiente '+money(courseDue(r))+'</p>':'')+
+ '<div class="pricing" id="edit-registration-summary"></div>';
+ specialModal('Editar inscripción',fields,async(v,f)=>{
+  if(!courseLocked&&(!Number.isInteger(v.count)||v.count<1||v.count>60||v.discount*v.count>v.total))throw Error('Revisá el importe, las cuotas y la bonificación.');
+  return rpc('edit_enrollment_v18',{id,...v,student:locked?r.student_id:f.get('student'),edition:locked?r.edition_id:f.get('edition'),edit_fee:!feeLocked,edit_course:!courseLocked});
+ },{turn:r.turn||e?.turn||'Sin definir',enrolled:r.enrolled_at,registration:Number(fee?.amount??r.registration_fee??0),fee_due:fee?.due_date||r.enrolled_at,total:Number(r.original_price??normal.reduce((a,i)=>a+Number(i.amount),0)),count:normal.length||e?.installments||1,discount:Number(r.discount_monthly||0),reason:r.discount_reason||'',due:normal[0]?.due_date||e?.start_date||today()},extra,()=>{
+  const calc=()=>{let reg=feeLocked?Number(fee?.amount??r.registration_fee??0):Number($('#f_registration').value||0),total=courseLocked?Number(r.final_price??normal.reduce((a,i)=>a+Number(i.amount),0)):Number($('#f_total').value||0)-Number($('#f_discount').value||0)*Number($('#f_count').value||1);$('#edit-registration-summary').innerHTML='<div>Inscripción <b>'+money(reg)+'</b></div><div>Curso (bonificado) <b>'+money(total)+'</b></div><div>Total de ambos conceptos <strong>'+money(reg+total)+'</strong></div>';};
+  $('#modal-form').addEventListener('input',calc);calc();
+ });
+}
+function removeEnrollment(id){
+ const r=find('enrollments',id);if(!canEdit()||!r)return;
+ const hard=isAdmin()&&!retentionHistory(r);
+ modal(hard?'Eliminar inscripción de '+name('students',r.student_id):'Dar de baja a '+name('students',r.student_id),hard?[['delete_student','Eliminar también la ficha si no tiene otras inscripciones','bool']]:[['reason','Motivo de baja','textarea',1]],v=>rpc('remove_enrollment_v18',{id,...v}),hard?{delete_student:true}:{reason:'Dejó de asistir'},'<p class="help">'+(hard?'No hay historial financiero: se borrará esta inscripción y sus cuotas. Si marcás Sí, se borrará la ficha únicamente cuando no tenga otras inscripciones.':'Se archivará esta inscripción como baja y se cancelará su deuda pendiente. Se conservan todos los cobros, anulaciones, comprobantes y movimientos de caja. Las demás inscripciones no cambian.')+'</p>');
 }
 function teacherEdit(id){
  let t=id?find('teachers',id):null;
@@ -412,9 +474,12 @@ function teacherEdit(id){
 }
 function editionEdit(id){
  let e=id?find('editions',id):null,d=defs.editions;
- let defaults={...e,course_total:e?courseTotal(e):0,enrollment_fee:registrationPrice(e),installments:e?.installments||1,teacher_pct:pctOf(e),status:e?.status||'Inscripción',turn:e?.turn||'Sin definir'};
+ if(e&&isArchived(e))return notify('La edición está archivada: su historial se conserva.');
+ let defaults={...e,duration_months:e?.duration_months??e?.installments??1,end_date:e?.end_date||'',course_total:e?courseTotal(e):0,enrollment_fee:registrationPrice(e),installments:e?.installments||1,teacher_pct:pctOf(e),status:e?.status||'Inscripción',turn:e?.turn||'Sin definir'};
  specialModal(e?'Editar edición':'Nueva edición',d.fields,async v=>{
   if(v.installments<1||v.installments>60||!Number.isInteger(v.installments))throw Error('Cantidad de cuotas entre 1 y 60.');
+  if(!Number.isInteger(v.duration_months)||v.duration_months<1||v.duration_months>120)throw Error('Duración entre 1 y 120 meses.');
+  if(v.end_date&&v.end_date<v.start_date)throw Error('La fecha de fin no puede ser anterior al inicio.');
   v.fee=Math.round(v.course_total*100/v.installments)/100;
   await save('editions',v,id);
  },defaults,'<div class="panel"><h3>Cuota mensual estimada</h3><strong id="edition-monthly">—</strong><p class="muted">La inscripción se cobra por separado. Se ajusta la diferencia de centavos al generar cuotas. Los cambios de precio no modifican inscripciones ni cobros anteriores.</p></div><p class="help">El porcentaje inicial se toma del profesor seleccionado; podés cambiarlo solo para esta edición.</p>',()=>{
@@ -424,17 +489,22 @@ function editionEdit(id){
   calc();
  });
 }
+// Centavos: la inscripción nunca forma parte del capital del curso.
+function enrollmentAmounts(total,reg,n,d,choice){
+ let net=total-d*n,first=Math.floor(net/n)+(net%n>0?1:0);
+ return {total,reg,n,d,net,choice,feeAmount:choice==='start'?0:reg,courseAmount:choice==='both_total'?net:choice==='both_first'?first:0};
+}
 function newEnrollment(preselected='',editionId='',percentPreferred=false){
  if(!canEdit())return;
- const editions=list('editions').filter(e=>!e.archived_at&&['Inscripción','En curso'].includes(e.status));
+ const editions=list('editions').filter(e=>!isArchived(e)&&['Inscripción','En curso'].includes(e.status));
  if(!editions.length)return notify('Primero cargá una edición disponible.');
  const known=list('students').filter(s=>s.active), req=crypto.randomUUID(),feeGroup=crypto.randomUUID(),courseGroup=crypto.randomUUID();
  const core=[['name','Nombre y apellido','text',1],['dni','DNI'],['phone','Teléfono / WhatsApp'],['email','Correo electrónico','email'],['address','Domicilio'],['birth_date','Fecha de nacimiento','date'],['notes','Observaciones','textarea']];
  let extra='<h3>1. Datos del alumno</h3><div class="field"><label>Buscar alumno existente por nombre o DNI</label><input id="student-lookup" placeholder="Nombre o DNI"></div>'+options('student','Alumno existente (o dejá vacío para cargar uno nuevo)',known.map(s=>[s.id,s.name+(s.dni?' · DNI '+s.dni:'')]),preselected,false)+'<div id="student-data" class="form-grid">'+core.map(f=>field(f,{birth_date:''})).join('')+'</div><div class="help" id="loyalty">Completá los datos o elegí un alumno existente.</div><h3>2. Curso, edición y turno</h3>'+
  options('course','Curso',list('courses').filter(c=>editions.some(e=>e.course_id===c.id)).map(c=>[c.id,c.name]),find('editions',editionId)?.course_id||'')+options('edition','Edición',editions.map(e=>[e.id,editionName(e.id)]),editionId)+
  '<div class="form-grid">'+field(['turn','Turno',turnOptions],{turn:'Sin definir'})+field(['enrolled','Fecha de inscripción','date',1])+field(['due','Vencimiento primera cuota del curso','date',1])+'</div><div class="panel"><div id="enrollment-pricing"></div><label class="checkline"><input id="bonus" type="checkbox"> Alumno bonificado (solo curso)</label><div id="bonus-details" hidden><div class="form-grid"><div class="field"><label>Tipo de descuento</label><select id="bonus-type"><option value="amount">Importe por cuota ($)</option><option value="pct" '+(percentPreferred?'selected':'')+'>Porcentaje del curso (%)</option></select></div>'+field(['discount','Descuento','num'])+field(['reason','Motivo de descuento'])+'</div></div><div id="enrollment-totals" class="pricing"></div></div>'+
- '<h3>3. Cobro de inscripción</h3><div class="panel"><div id="registration-price"></div><div class="field"><label>Inscripción</label><select id="fee-mode">'+(isAdmin()?'<option value="full">Abona la inscripción completa</option><option value="partial">Abona parte de la inscripción</option>':'')+'<option value="none" '+(!isAdmin()?'selected':'')+'>Dejar inscripción pendiente</option></select></div><div id="fee-pay-details"><div class="field"><label>Importe base de inscripción a cobrar ($)</label><input type="number" id="fee-amount" min="0" step="0.01" value="0"></div>'+paymentBox('fee')+'</div></div>'+
- '<h3>4. Cobro del curso</h3><div class="panel"><div class="field"><label>Modalidad de pago del curso</label><select id="course-mode"><option value="inicio">No abona el curso hoy / abona al inicio</option>'+(isAdmin()?'<option value="total">Abona el curso completo</option><option value="primera">Abona la primera cuota del curso</option><option value="anticipo">Abona un anticipo del curso</option>':'')+'</select></div><div id="course-pay-details" hidden><div class="field"><label>Importe base del curso a cobrar ($)</label><input type="number" id="course-amount" min="0" step="0.01" value="0"></div>'+paymentBox('coursepay')+'</div></div>'+
+ '<h3>3. Inscripción y pago</h3><div class="panel"><div class="field"><label for="enroll-mode">¿Qué abona?</label><select id="enroll-mode">'+(isAdmin()?'<option value="solo">Solo inscripción</option><option value="both_first">Inscripción y cuota</option><option value="both_total">Inscripción y totalidad del curso</option>':'')+'<option value="start">Paga al inicio</option></select></div>'+
+ '<div id="fee-pay-details" hidden><h3>Pago de inscripción · <span id="fee-pay-amount"></span></h3>'+paymentBox('fee')+'</div><div id="course-pay-details" hidden><h3>Pago del curso · <span id="course-pay-amount"></span></h3>'+paymentBox('coursepay')+'</div></div>'+
  (!isAdmin()?'<p class="help">Secretaría registra la inscripción; caja podrá cobrar ambos conceptos por separado.</p>':'')+
  '<div id="enroll-payment-date" hidden class="form-grid">'+field(['pay_date','Fecha de cobro','date'])+field(['historical','Carga histórica sin caja','bool'],{historical:false})+'</div>'+
  (!opened()&&isAdmin()?'<p class="help">No hay caja abierta. Abrí caja antes de confirmar cobros, o seleccioná carga histórica si corresponde.</p>':'')+
@@ -442,23 +512,20 @@ function newEnrollment(preselected='',editionId='',percentPreferred=false){
  function values(){
   let e=find('editions',$('#f_edition').value),n=e?.intensive?1:e?.installments||1,total=cents(courseTotal(e)),reg=cents(registrationPrice(e)),raw=Number($('#f_discount').value)||0;
   let d=$('#bonus').checked?($('#bonus-type').value==='pct'?Math.round(total*raw/100/n):cents(raw)):0;
-  let net=total-d*n,fmode=$('#fee-mode').value,cmode=$('#course-mode').value;
-  let feeAmount=fmode==='full'?reg:fmode==='partial'?cents($('#fee-amount').value):0;
-  let first=Math.floor(net/n)+(net%n>0?1:0);
-  let courseAmount=cmode==='total'?net:cmode==='primera'?first:cmode==='anticipo'?cents($('#course-amount').value):0;
-  return {e,n,total,reg,raw,d,net,fmode,cmode,feeAmount,courseAmount};
+  return {...enrollmentAmounts(total,reg,n,d,$('#enroll-mode').value),e,raw};
+
  }
  specialModal('Nueva inscripción',[],async(_,f)=>{
   let v=values(),selected=f.get('student');
   if(!v.e)throw Error('Elegí una edición.');
-  if(v.d<0||v.net<0||($('#bonus').checked&&$('#bonus-type').value==='pct'&&v.raw>100))throw Error('Descuento inválido.');
-  if(v.feeAmount<0||v.feeAmount>v.reg||v.courseAmount<0||v.courseAmount>v.net||v.cmode==='anticipo'&&v.courseAmount===0||v.fmode==='partial'&&v.feeAmount===0)throw Error('Ingresá un importe válido para cada concepto.');
+  if(!Number.isSafeInteger(v.net)||v.d<0||v.net<0||($('#bonus').checked&&$('#bonus-type').value==='pct'&&v.raw>100))throw Error('Descuento inválido.');
+  if(v.feeAmount<0||v.feeAmount>v.reg||v.courseAmount<0||v.courseAmount>v.net)throw Error('Ingresá un importe válido para cada concepto.');
   let feeParts=v.feeAmount>0?readPayment('fee',v.feeAmount,true).parts:[],courseParts=v.courseAmount>0?readPayment('coursepay',v.courseAmount,true).parts:[];
   let mode=v.courseAmount===0?'inicio':v.courseAmount===v.net?'total':'anticipo';
   let student_data=Object.fromEntries(core.map(([k])=>[k,String(f.get(k)||'').trim()]));
   if(!selected&&!student_data.name)throw Error('Ingresá el nombre del alumno.');
   if(!selected&&student_data.dni&&known.some(s=>s.dni===student_data.dni))throw Error('El DNI ya está registrado. Seleccioná el alumno existente.');
-  return rpc('enroll_v17',{id:req,fee_group:feeGroup,course_group:courseGroup,student:selected||null,student_data,edition:v.e.id,turn:f.get('turn'),enrolled:f.get('enrolled'),due:f.get('due'),discount:v.d/100,reason:f.get('reason'),mode,expected_registration:v.reg/100,expected_course:v.total/100,fee_parts:feeParts,course_parts:courseParts,pay_date:f.get('pay_date'),historical:f.get('historical')==='true'});
+  return rpc('enroll_v18',{choice:v.choice,id:req,fee_group:feeGroup,course_group:courseGroup,student:selected||null,student_data,edition:v.e.id,turn:f.get('turn'),enrolled:f.get('enrolled'),due:f.get('due'),discount:v.d/100,reason:f.get('reason'),mode,expected_registration:v.reg/100,expected_course:v.total/100,fee_parts:feeParts,course_parts:courseParts,pay_date:f.get('pay_date'),historical:f.get('historical')==='true'});
  },{},extra,()=>{
   const norm=x=>String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
   const checkStudent=()=>{let s=find('students',$('#f_student').value),e=$('#f_edition').value;$('#student-data').hidden=Boolean(s);$('#student-data').style.display=s?'none':'grid';core.forEach(([k])=>{$('#f_'+k).disabled=Boolean(s)});let prior=s&&existingStudent(s.id,e);$('#loyalty').textContent=prior?'¡Alumno de otro curso! ¿Deseás aplicarle una bonificación especial?':s?'Alumno existente seleccionado.':'Completá los datos del alumno nuevo.';if(prior&&!$('#f_reason').value)$('#f_reason').value='Alumno del instituto';};
@@ -468,10 +535,9 @@ function newEnrollment(preselected='',editionId='',percentPreferred=false){
    let v=values(),net=Math.max(0,v.net);$('#bonus-details').hidden=!$('#bonus').checked;
    $('#enrollment-pricing').innerHTML='<b>Curso: '+money(v.total/100)+'</b><div class="muted">'+v.n+' cuota(s) de aprox. '+money(v.total/v.n/100)+' · No incluye inscripción.</div>';
    $('#enrollment-totals').innerHTML='<div>Descuento del curso <b>'+money(v.d*v.n/100)+'</b></div><div>Cuota bonificada <b>'+money(net/v.n/100)+'</b></div><div>Valor final del curso <strong>'+money(net/100)+'</strong></div><div>Inscripción separada <b>'+money(v.reg/100)+'</b></div><div>Total ambos conceptos <b>'+money((net+v.reg)/100)+'</b></div>';
-   $('#registration-price').innerHTML='<p>Importe de inscripción: <b>'+money(v.reg/100)+'</b></p>';
-   $('#fee-pay-details').hidden=v.fmode==='none'||v.reg===0;$('#fee-amount').readOnly=v.fmode==='full';if(v.fmode==='full')$('#fee-amount').value=v.reg/100;else if(v.fmode==='none')$('#fee-amount').value=0;
-   $('#course-pay-details').hidden=v.cmode==='inicio'||net===0;$('#course-amount').readOnly=v.cmode==='total'||v.cmode==='primera';if(v.cmode!=='anticipo')$('#course-amount').value=Math.max(0,v.courseAmount)/100;
-   let qf=v.feeAmount>0?showPayment('fee',v.feeAmount):{gross:0,extra:0},qc=v.courseAmount>0?showPayment('coursepay',v.courseAmount):{gross:0,extra:0};if(v.fmode==='partial'&&v.feeAmount===0)showPayment('fee',0);if(v.cmode==='anticipo'&&v.courseAmount===0)showPayment('coursepay',0);
+   $('#fee-pay-details').hidden=v.feeAmount<=0;$('#fee-pay-amount').textContent=money(v.feeAmount/100);
+   $('#course-pay-details').hidden=v.courseAmount<=0;$('#course-pay-amount').textContent=money(v.courseAmount/100);
+   let qf=v.feeAmount>0?showPayment('fee',v.feeAmount):{gross:0,extra:0},qc=v.courseAmount>0?showPayment('coursepay',v.courseAmount):{gross:0,extra:0};
    $('#enroll-payment-date').hidden=!(v.feeAmount>0||v.courseAmount>0);
    $('#payment-summary').innerHTML='<div>Inscripción abonada (base) <b>'+money(v.feeAmount/100)+'</b></div><div>Curso abonado (base) <b>'+money(v.courseAmount/100)+'</b></div><div>Recargos tarjeta <b>'+money((qf.extra+qc.extra)/100)+'</b></div><div>Total ingreso a caja hoy <strong class="positive">'+money((qf.gross+qc.gross)/100)+'</strong></div><div>Saldo inscripción <b>'+money(Math.max(0,v.reg-v.feeAmount)/100)+'</b></div><div>Saldo curso <b>'+money(Math.max(0,net-v.courseAmount)/100)+'</b></div>';
   };
@@ -624,4 +690,16 @@ function collectionModal(kind,id='',mixed=false){
 
 function collectionMetrics(ms){let inms=ms.filter(m=>m.direction==='in');return '<div class="metrics">'+metric('Inscripciones (base)',money(sumPrincipal(inms.filter(m=>m.category==='Inscripción'))),'positive')+metric('Cursos (base)',money(sumPrincipal(inms.filter(m=>m.category==='Cuota'))),'positive')+metric('Recargos tarjeta',money(surchargeSum(inms)))+'</div>'}
 function movementMedium(m){return esc(methodLabel(m.method))+(m.card_details?'<div class="muted">'+esc(m.card_details.name+' · '+m.card_details.plan_name+' · '+m.card_details.count+' cuotas')+'</div>':'')+(surchargeOf(m)>0?'<div class="muted">Base '+money(m.principal_amount)+' · Recargo '+money(surchargeOf(m))+'</div>':'')}
+let pwaPrompt=null;
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();pwaPrompt=event;});
+window.addEventListener('appinstalled',()=>{pwaPrompt=null;notify('Instituto JLOPEZ instalado.');});
+async function installApp(){
+ if(window.matchMedia('(display-mode: standalone)').matches||navigator.standalone)return notify('La aplicación ya está instalada.');
+ if(pwaPrompt){let prompt=pwaPrompt;pwaPrompt=null;await prompt.prompt();await prompt.userChoice;return;}
+ dialog.innerHTML='<div class="modal-head"><h2>Instalar Instituto JLOPEZ</h2><button class="secondary small" id="pwa-close">Cerrar</button></div><p><b>Android o PC (Chrome/Edge):</b> abrí el menú del navegador y elegí Instalar aplicación o Añadir a pantalla de inicio.</p><p><b>iPhone/iPad:</b> abrilo en Safari, tocá Compartir y luego Añadir a pantalla de inicio.</p><p class="muted">La aplicación requiere Internet para acceder a los datos y registrar operaciones.</p>';
+ if(!dialog.open)dialog.showModal();$('#pwa-close').onclick=()=>dialog.close();
+}
+if('serviceWorker' in navigator&&window.isSecureContext){
+ window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(err=>console.warn('PWA:',err.message)));
+}
 (async()=>{if(!session)return login();try{await load();render()}catch(err){clearSession();login(err.message)}})();

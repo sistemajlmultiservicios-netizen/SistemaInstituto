@@ -19,3 +19,4 @@ button.wa{background:#087c53;color:#fff}button.wa:hover{background:#056744}td bu
 .card-payment>b{display:block;margin-bottom:8px}
 .payment-box .pricing{margin-top:10px}.payment-box .pricing strong{font-size:20px}
 @media(max-width:640px){.coefficient-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.offline-screen{max-width:520px;margin:12vh auto;padding:32px;background:#fff;border:1px solid var(--border);border-radius:16px}.offline-screen .mark{margin-bottom:24px}.offline-link{display:inline-block;background:var(--blue);color:white;padding:12px 20px;border-radius:9px;text-decoration:none;margin:12px 0}.payment-box{margin:12px 0 20px}
