@@ -1,24 +1,51 @@
-# Instituto JLOPEZ v1.5 — WhatsApp y liquidación por porcentaje
-Actualiza la versión 1.4 que ya funciona. No cambia usuarios ni contraseñas, ni requiere variables en Vercel.
+# Instituto JLOPEZ · versión 1.7
+## Actualización de un sistema existente v1.5 / v1.5.1 / v1.6
+1. Conservá una copia de respaldo del proyecto Supabase (base de datos y repositorio).
+2. En Supabase, abrí **SQL Editor → New query**, copiá todo el contenido de `07_INSCRIPCION_Y_TARJETAS.sql` y presioná **Run**. El archivo es acumulativo: no hace falta ejecutar 06 antes si ya tenés 1.5 o 1.6.
+3. Si la consulta termina sin errores, descomprimí este ZIP y subí sus archivos al repositorio actual de GitHub, reemplazando los del sistema. Las carpetas `public` y `api` y el archivo `vercel.json` deben quedar en la raíz.
+4. Esperá el despliegue automático de Vercel. Recargá con Ctrl+F5 e ingresá con tus usuarios existentes.
+**No volver a ejecutar migraciones antiguas después de instalar 07. No se necesitan nuevas claves ni variables de Vercel.**
 
-## Instalación (2 pasos)
-1. Supabase > SQL Editor > New query: ejecutar TODO 05_WHATSAPP_Y_REPARTO.sql. Si falla, la transacción no modifica la base. No volver a ejecutar SQL 01, 02, 03 o 04.
-2. GitHub: reemplazar las carpetas public y api y el archivo vercel.json con los incluidos. Esperar el despliegue Ready en Vercel y recargar con Ctrl+F5. Ingresar como siempre.
+## 1. Inscripción y curso separados
+En **Ediciones** se configuran dos importes distintos: Valor de inscripción y Valor total del curso (sin inscripción), además de la cantidad de cuotas. La cuota se calcula automáticamente.
+- Nueva inscripción: seleccioná alumno, edición, turno y eventualmente bonificación. El descuento afecta solo el curso.
+- Cobro de inscripción: completo, parcial o pendiente.
+- Cobro del curso: completo, primera cuota, anticipo, o sin cobro hasta el inicio.
+- Elegí medios por separado para inscripción y curso. Se admiten contado, transferencia, tarjeta de débito/crédito, Mercado Pago, otros y mixto.
+- El sistema genera una deuda de inscripción independiente (número 0) y las cuotas del curso. Si una inscripción se paga hoy, no descuenta importe alguno de las cuotas del curso.
+- Caja, cuotas, ficha del alumno y comprobantes diferencian ambos conceptos.
+- La participación del profesor se calcula sobre la base del curso efectivamente cobrada, sin cuotas nuevas de inscripción ni recargos de tarjeta. Los importes históricos mantienen su categoría y reparto anterior. Los planes de pago refinancian únicamente cuotas vencidas del curso.
+- Las ediciones ya existentes conservan su configuración. Las inscripciones previas NO reciben cargos adicionales ni se reinterpretan anticipos históricos. Revisá y actualizá el valor de inscripción de cada edición para las altas futuras.
 
-## WhatsApp
-En Alumnos y Profesores, completar Teléfono / WhatsApp (preferentemente formato internacional +54 9 código de área y número sin 15).
-- Inscripciones: comprobante y WhatsApp, tanto regular como intensivo.
-- Cuotas: Cobrar / Adelantar, Historial de pagos (cada recibo), WhatsApp último pago y Avisar vencimiento para saldos vencidos.
-- Caja: WhatsApp por movimiento de cuota u honorario confirmado.
-- Pagos a profesores: WhatsApp por cada pago y resumen de liquidación de la edición.
-- Después de registrar una inscripción, cobro o pago, se abre el comprobante.
-En cada caso se revisa el destinatario, número y texto antes de abrir WhatsApp. El operador confirma el envío dentro de WhatsApp. No hay envío automático, API comercial ni adjuntos PDF automáticos; se comparte el comprobante como texto y se conserva Imprimir.
-Los abonos mixtos creados desde esta versión tienen una referencia conjunta; los movimientos mixtos anteriores se muestran individualmente, ya que no tenían una referencia común. No se envían comprobantes de pagos totalmente anulados.
+## 2. Configuración de tarjetas
+Ingresá como administrador y abrí **Configuración → Nueva tarjeta / plan**.
+- Nombre de tarjeta, por ejemplo Naranja X.
+- Nombre del plan, por ejemplo Plan Z.
+- Coeficientes desde 1 hasta 12 cuotas, cada uno editable. Un casillero vacío significa que esa cantidad no está disponible.
+- Los coeficientes son multiplicadores: 1,00 = sin recargo; 1,25 = 25% adicional. Hasta 6 decimales. Configurá los valores reales que te informa tu operador de cobros.
+- Se pueden crear varios planes para la misma tarjeta, y desactivar los que ya no se usan.
+- No hay valores reales precargados para evitar inventar condiciones de financiación.
 
-## Reparto docente
-Por defecto 30% profesor / 70% instituto en cada edición, incluyendo las existentes. El porcentaje restante se calcula automáticamente. Ej. si se cobran $100.000, docente $30.000, instituto $70.000; si ya se abonaron $20.000 al docente, saldo $10.000.
-En Ediciones y Cursos intensivos se puede elegir un porcentaje de 0 a 100 (hasta dos decimales). En Pagos a profesores > Reparto también se modifica (administración).
-Se calcula sobre matrículas y cuotas efectivamente cobradas, excluyendo anulaciones y considerando descuentos y abonos parciales. No sobre lo facturado ni el valor futuro de las cuotas. El reparto es acumulado por edición. El saldo es la parte docente menos lo ya pagado; si queda negativo, se muestra como adelanto.
-El porcentaje elegido se aplica a TODA la recaudación de esa edición, incluso la anterior al cambio. Los pagos realizados y montos de caja no cambian. Los acuerdos de monto fijo anteriores se conservan en la base como dato histórico, pero la liquidación ahora usa porcentajes; revisá el reparto de las ediciones existentes que tenían condiciones especiales.
-Los profesores ya asociados a movimientos nuevos se registran en el pago. Para pagos antiguos se sugiere el docente actualmente asignado; el operador confirma el destinatario antes de enviar.
-No se realizan movimientos automáticos de caja: el pago al docente se registra con Abonar o Caja.
+## 3. Cobrar con tarjeta
+Al registrar una inscripción, una cuota, un anticipo o el curso completo:
+- Seleccioná tarjeta de crédito/débito; si corresponde, seleccioná la tarjeta y el plan configurados.
+- Elegí las cuotas de la tarjeta. El sistema propone aplicar el coeficiente, pero podés desactivarlo.
+- Podés activar o desactivar un interés adicional (%) independiente. Se suma sobre el mismo importe base, no se capitaliza sobre el coeficiente.
+- Antes de confirmar verás importe base, recargo por coeficiente, interés adicional, total a cobrar y valor aproximado de cada cuota de tarjeta.
+- En un pago mixto distribuí el importe base entre los medios; el recargo se aplica solo a la parte pagada con tarjeta.
+- El monto base se aplica a la deuda del alumno; el recargo no crea deuda adicional ni genera comisión docente. Caja registra el importe efectivamente cobrado (base + recargo). El detalle de tarjeta/plan/cuotas/coeficiente queda congelado en el movimiento aunque cambies la configuración luego.
+- Las cuotas de tarjeta son independientes de las cuotas internas del curso. El sistema registra el pago; no procesa cargos ni liquida comisiones o acreditaciones del proveedor, y no devuelve dinero automáticamente. Los comprobantes son administrativos, no fiscales.
+
+### Ejemplos ficticios
+Inscripción $20.000 + curso $300.000 en 6 cuotas de $50.000.
+- Solo inscripción en efectivo: caja +$20.000, inscripción $0 pendiente, curso $300.000 pendiente.
+- Curso completo con coeficiente ficticio 1,25 en 3 cuotas: base $300.000, recargo $75.000, total $375.000, 3 cuotas de tarjeta de aproximadamente $125.000; curso $0 pendiente.
+- Si además se aplica interés manual de 5%: $15.000 extra, total $390.000.
+- Si se desactivan ambos intereses: se cobran $300.000.
+- El 30% docente del curso completo es $90.000 en cualquiera de estos casos; no participa en la inscripción ni en recargos.
+
+## 4. Conservación de funciones
+Se mantienen los pagos parciales, mixtos, adelantados, comprobantes y WhatsApp, las bajas sin borrar caja, cursos intensivos, gastos fijos, honorarios, refinanciación, informes y usuarios. Los nuevos cobros agrupados se anulan completos y conservan su historial. No existe integración con una pasarela de pago ni devolución automática.
+
+## 5. Validación
+Se verificó la sintaxis JavaScript, la integridad del paquete, los cálculos y las reglas de saldo/reparto con datos ficticios. No se ejecutó el SQL en el proyecto real ni se completó una prueba integral de navegador. Antes de usarlo con datos reales, revisá que la migración termine sin errores y realizá un cobro de control.

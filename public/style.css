@@ -14,3 +14,8 @@ button.wa{background:#087c53;color:#fff}button.wa:hover{background:#056744}td bu
 .withdrawn-name{color:#ad3940;font-weight:700}.field .search{max-width:none;margin-bottom:0}
 #dialog:has(.edition-group),#dialog:has(.tablewrap){max-width:min(1100px,94vw)}
 [hidden]{display:none!important}
+.coefficient-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.card-payment{background:#f5f8fc;border:1px solid #dbe5ee;border-radius:9px;padding:12px;margin:9px 0}
+.card-payment>b{display:block;margin-bottom:8px}
+.payment-box .pricing{margin-top:10px}.payment-box .pricing strong{font-size:20px}
+@media(max-width:640px){.coefficient-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
